@@ -10,7 +10,9 @@
 // (The vector-PDF path, added in a later phase, will instead emit native SVG
 // <text>/<tspan> because svg2pdf does not render <foreignObject>.)
 
-import { REFERENCE_INTAKES, KCAL_TO_KJ, saltFromSodiumMg } from '../nutrition.js';
+import {
+  REFERENCE_INTAKES, saltFromSodiumMg, euEnergy, euRound, GRAMS_SUGAR_PER_TEASPOON,
+} from '../nutrition.js';
 
 export const PX_PER_MM = 96 / 25.4; // 96dpi CSS reference pixel
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -26,6 +28,7 @@ const LABEL_CONTENT_CSS = `
 .food-label { box-sizing: border-box; border: 2px solid #000; padding: 20px; background: #fff; color: #000; font-family: 'Heebo','Arial',sans-serif; direction: rtl; text-align: right; width: 100%; }
 .food-label .label-header { text-align: center; border-bottom: 2px solid #000; padding-bottom: 10px; margin-bottom: 15px; }
 .food-label .label-title { font-size: 24px; font-weight: bold; margin: 0; }
+.food-label .label-net { font-size: 14px; font-weight: bold; margin-top: 4px; }
 .food-label .label-marketing { font-style: italic; margin-top: 5px; }
 .food-label .red-labels-container { display: flex; justify-content: center; gap: 15px; margin: 15px 0; }
 .food-label .red-label-img { width: 80px; height: auto; }
@@ -90,30 +93,45 @@ function il1145TableHtml(e, isLiquid) {
     + `<tbody>${rows.join('')}</tbody></table>`;
 }
 
-// Israeli-adapted EU 1169 nutrition declaration: dual energy (kJ + kcal), salt
-// (from sodium), and a "% of reference intake" column. Order per EU Annex XV.
-function eu1169TableHtml(e, isLiquid) {
+// Nutrition declaration per EU 1169/2011 as adopted in Israel:
+// - order and units of Annex XV (energy, fat, saturates, carbohydrate, sugars,
+//   fibre, protein, salt); fibre is its own line, not an "of which" line;
+// - energy in kJ and kcal, each computed from the nutrients (Annex XIV);
+// - salt (sodium × 2.5) in place of sodium;
+// - rounding per the Commission tolerances guidance (Table 4);
+// - %RI (voluntary, Art. 32(4)) only for the nutrients that have a reference
+//   intake in Annex XIII Part B — none for fibre — with the reference-intake
+//   statement of Art. 32(5) next to the table;
+// - plus the Israeli sugar-teaspoons line, which the Israeli nutrition-labelling
+//   regulations keep requiring.
+// `e` holds per-100 g/ml values; `extra` may add alcohol / sugar_alcohols (g)
+// for the energy calculation.
+function eu1169TableHtml(e, isLiquid, extra = {}) {
   const unitLabel = isLiquid ? 'מ"ל' : 'גרם';
-  const g = (v) => (Number(v) || 0).toFixed(1);
-  const kcal = Math.round(Number(e.food_energy) || 0);
-  const kj = Math.round(kcal * KCAL_TO_KJ);
+  const num = (v) => Number(v) || 0;
+  const energy = euEnergy({ ...extra, ...e });
   const salt = saltFromSodiumMg(e.sodium);
   const RI = REFERENCE_INTAKES;
-  const pct = (val, ref) => (ref > 0 ? `${Math.round((val / ref) * 100)}%` : '—');
+  const pct = (val, ref) => `${Math.round((num(val) / ref) * 100)}%`;
+  const sugars = num(e.total_sugars);
+  const tsp = sugars / GRAMS_SUGAR_PER_TEASPOON;
+  const row = (name, value, ri, sub = false) =>
+    `<tr><td${sub ? " style='padding-right: 20px;'" : ''}>${name}</td><td>${value}</td><td>${ri}</td></tr>`;
   const rows = [
-    `<tr><td>אנרגיה</td><td>${kj} קי"ג / ${kcal} קק"ל</td><td>${pct(kcal, RI.energy_kcal)}</td></tr>`,
-    `<tr><td>שומנים</td><td>${g(e.total_fat)} גרם</td><td>${pct(Number(e.total_fat) || 0, RI.total_fat)}</td></tr>`,
-    `<tr><td style='padding-right: 20px;'>מתוכן: חומצות שומן רוויות</td><td>${g(e.saturated_fat)} גרם</td><td>${pct(Number(e.saturated_fat) || 0, RI.saturated_fat)}</td></tr>`,
-    `<tr><td>פחמימות</td><td>${g(e.carbohydrates)} גרם</td><td>${pct(Number(e.carbohydrates) || 0, RI.carbohydrates)}</td></tr>`,
-    `<tr><td style='padding-right: 20px;'>מתוכן: סוכרים</td><td>${g(e.total_sugars)} גרם</td><td>${pct(Number(e.total_sugars) || 0, RI.total_sugars)}</td></tr>`,
-    `<tr><td style='padding-right: 20px;'>סיבים תזונתיים</td><td>${g(e.total_dietary_fiber)} גרם</td><td>${pct(Number(e.total_dietary_fiber) || 0, RI.total_dietary_fiber)}</td></tr>`,
-    `<tr><td>חלבונים</td><td>${g(e.protein)} גרם</td><td>${pct(Number(e.protein) || 0, RI.protein)}</td></tr>`,
-    `<tr><td>מלח</td><td>${salt.toFixed(2)} גרם</td><td>${pct(salt, RI.salt)}</td></tr>`,
+    row('אנרגיה', `${euRound('energy', energy.kj)} קילוג'ול / ${euRound('energy', energy.kcal)} קק"ל`, pct(energy.kcal, RI.energy_kcal)),
+    row('שומנים', `${euRound('macro', e.total_fat)} גרם`, pct(e.total_fat, RI.total_fat)),
+    row('מתוכם: חומצות שומן רוויות', `${euRound('saturates', e.saturated_fat)} גרם`, pct(e.saturated_fat, RI.saturated_fat), true),
+    row('פחמימות', `${euRound('macro', e.carbohydrates)} גרם`, pct(e.carbohydrates, RI.carbohydrates)),
+    row('מתוכן: סוכרים', `${euRound('macro', sugars)} גרם`, pct(sugars, RI.total_sugars), true),
+    row('כפיות סוכר', (Math.round(tsp * 10) / 10).toFixed(1), '', true),
+    row('סיבים תזונתיים', `${euRound('macro', e.total_dietary_fiber)} גרם`, ''),
+    row('חלבונים', `${euRound('macro', e.protein)} גרם`, pct(e.protein, RI.protein)),
+    row('מלח', `${euRound('salt', salt)} גרם`, pct(salt, RI.salt)),
   ];
   return `<div class="nutrition-header">ערכים תזונתיים ל-100 ${unitLabel}</div>`
-    + `<table class="nutrition-table"><thead><tr><th>רכיב תזונתי</th><th>ל-100 ${unitLabel}</th><th>% מהצריכה*</th></tr></thead>`
+    + `<table class="nutrition-table"><thead><tr><th>רכיב תזונתי</th><th>ל-100 ${unitLabel}</th><th>% צריכת ייחוס*</th></tr></thead>`
     + `<tbody>${rows.join('')}</tbody></table>`
-    + `<div style="font-size:11px;color:#555;margin-top:4px;">* מבוסס על צריכה יומית מומלצת למבוגר ממוצע (8,400 קי"ג / 2,000 קק"ל). נתרן: ${Math.round(Number(e.sodium) || 0)} מ"ג.</div>`;
+    + `<div style="font-size:11px;color:#333;margin-top:4px;">* צריכת ייחוס של מבוגר ממוצע (8,400 קילוג'ול / 2,000 קק"ל)</div>`;
 }
 
 // The label body as an HTML string (no outer <svg>). `state` carries the same
@@ -125,6 +143,8 @@ export function buildLabelInnerHtml(standardKey, s, variant = 'classic') {
   // Header
   parts.push('<div class="label-header">');
   parts.push(`<h1 class="label-title">${escapeHtml(s.finalName)}</h1>`);
+  // Net quantity — 1169 Art. 13(5): same field of vision as the food's name.
+  if (s.netQuantity) parts.push(`<div class="label-net">תכולה נטו: ${escapeHtml(s.netQuantity)}</div>`);
   if (s.marketing) parts.push(`<div class="label-marketing">${escapeHtml(s.marketing)}</div>`);
   parts.push('</div>');
 
@@ -141,23 +161,27 @@ export function buildLabelInnerHtml(standardKey, s, variant = 'classic') {
 
   // Nutrition declaration — format depends on the standard.
   parts.push(standardKey === '1169'
-    ? eu1169TableHtml(s.edited, s.isLiquid)
+    ? eu1169TableHtml(s.edited, s.isLiquid, s.energyExtra)
     : il1145TableHtml(s.edited, s.isLiquid));
 
-  // Ingredients — pre-rendered with per-chip manual bold highlighting.
+  // Ingredients — pre-rendered with per-chip bold. Under 1169 the bold inside the
+  // ingredient list is the ONLY allowed way to point out allergens (Art. 21);
+  // repeating them in a "מכיל:" line, box or symbol is not allowed (MoH reform
+  // Q&A, allergens Q9 + Q13), so the "contains" box is printed under 1145 only.
   parts.push(`<div class="ingredients-section"><strong>רכיבים:</strong> ${s.ingredientsHtml || ''}</div>`);
-
-  // "Contains" line: auto-detected allergens (1169) + any manual note.
-  if (s.containsAllergens && s.containsAllergens.length) {
-    parts.push(`<div class="allergens-box">מכיל: ${escapeHtml(s.containsAllergens.join(', '))}.</div>`);
+  if (s.mayContain) {
+    // "עלול להכיל" — same field of vision as the ingredient list (Q&A Q7).
+    parts.push(`<div class="ingredients-section">עלול להכיל ${escapeHtml(s.mayContain)}.</div>`);
   }
-  if (s.allergens) parts.push(`<div class="allergens-box">${escapeHtml(s.allergens)}</div>`);
+  if (standardKey !== '1169' && s.allergens) parts.push(`<div class="allergens-box">${escapeHtml(s.allergens)}</div>`);
 
   // Footer
   parts.push('<div class="footer-info">');
   parts.push(`<div><strong>תנאי אחסון:</strong> ${escapeHtml(s.storage)}</div>`);
   parts.push(`<div><strong>יצרן:</strong> ${escapeHtml(s.manufacturer)}</div>`);
-  parts.push(`<div><strong>תוקף:</strong> ${escapeHtml(s.expiry)}</div>`);
+  if (s.expiry || s.dateLabel) {
+    parts.push(`<div><strong>${escapeHtml(s.dateLabel || 'מומלץ להשתמש לפני')}:</strong> ${escapeHtml(s.expiry)}</div>`);
+  }
   parts.push('</div>');
 
   parts.push('</div>');

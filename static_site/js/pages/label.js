@@ -1,6 +1,6 @@
 // pages/label.js — "עיצוב תווית" (label designer).
-// Builds a food label per Israeli standard 1145, including the red ("high in…")
-// warning marks. Three data sources: an existing recipe, manual entry, or a mix
+// Builds a food label per Israeli standard 1145 or per EU Regulation 1169/2011 as
+// adopted in Israel, including the Israeli red ("high in…") warning marks. Three data sources: an existing recipe, manual entry, or a mix
 // assembled from database products (with per-ingredient oil retention, cooking
 // retention codes and liquid loss). Ported from the Streamlit implementation.
 
@@ -9,20 +9,26 @@ import {
 } from '../ui.js';
 import {
   FIELDS_MAPPING, RETENTION_FIELD_MAPPING, NUTRIENT_CATEGORIES, MANDATORY_FIELDS,
-  THRESHOLDS_SOLID, THRESHOLDS_LIQUID, IL_ALLERGENS,
+  THRESHOLDS_SOLID, THRESHOLDS_LIQUID, findAllergens, euEnergy,
 } from '../nutrition.js';
 
-// The two labeling standards offered by the designer.
+// The two labeling rule sets offered by the designer. 1145 is an Israeli
+// standard (תקן); 1169/2011 is an EU regulation (תקנה) adopted into Israeli law:
+// voluntary since 1.1.2025, binding on everyone from 1.1.2028.
 const STANDARD_META = {
   '1145': {
-    short: 'תקן 1145',
-    subtitle: 'יצירת תווית מוצר לפי תקן 1145 — סימון תזונתי ישראלי, כולל סימון אדום',
+    short: 'ת"י 1145',
+    subtitle: 'יצירת תווית מוצר לפי ת"י 1145 — סימון תזונתי ישראלי, כולל סימון אדום',
   },
   '1169': {
-    short: 'תקן 1169',
-    subtitle: 'יצירת תווית מוצר לפי תקן 1169 (התאמה ישראלית) — כולל סימון אדום, ערך אנרגטי בקי״ג, % מהצריכה היומית והדגשת אלרגנים',
+    short: 'תקנה 1169/2011',
+    subtitle: 'יצירת תווית מוצר לפי תקנה (EU) 1169/2011 כפי שאומצה בישראל (וולונטרי מ-1.1.2025, חובה מ-1.1.2028) — כולל סימון אדום, אנרגיה בקילוג\'ול ובקק"ל, % צריכת ייחוס והדגשת אלרגנים ברשימת הרכיבים',
   },
 };
+
+// Wording for the date line (1169 Annex X; the MoH Q&A also accepts
+// "עדיף להשתמש לפני").
+const DATE_LABELS = ['מומלץ להשתמש לפני', 'עדיף להשתמש לפני', 'יש להשתמש לפני'];
 import {
   searchFoods, searchRecipes, getFoodDetails, getAvailableUnits,
   getRecipeDetails, getRetentionOptions, getRetentionFactors,
@@ -165,6 +171,7 @@ function render(container) {
   // Holds the current step-2 recompute fn so the standard toggle can re-render
   // the preview without rebuilding (and losing) the edited form.
   let currentRecompute = null;
+  let currentOnStandardChange = null;
   const updateSubtitle = () => { subtitle.textContent = STANDARD_META[standard].subtitle; };
 
   // Standard toggle: תקן 1145 ↔ תקן 1169.
@@ -176,12 +183,13 @@ function render(container) {
       if (!radio.checked) return;
       standard = key;
       updateSubtitle();
-      if (currentRecompute) currentRecompute();
+      if (currentOnStandardChange) currentOnStandardChange();
+      else if (currentRecompute) currentRecompute();
     });
     stdToggle.appendChild(h('label', { class: 'checkbox' }, [radio, STANDARD_META[key].short]));
   }
   container.appendChild(h('div', { class: 'panel' }, [
-    h('span', { class: 'field-label', text: 'תקן הסימון:' }),
+    h('span', { class: 'field-label', text: 'הוראות הסימון:' }),
     stdToggle,
   ]));
   updateSubtitle();
@@ -480,7 +488,7 @@ function render(container) {
     const addIngredient = () => {
       const name = addInput.value.trim();
       if (!name) return;
-      const item = { name, bold: false };
+      const item = { name, bold: standard === '1169' && findAllergens(name).length > 0 };
       ingredientItems.push(item);
       chipsBox.appendChild(makeChip(item));
       addInput.value = '';
@@ -490,9 +498,14 @@ function render(container) {
     addInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addIngredient(); } });
     renderChips();
 
-    const autoBtn = h('button', { class: 'btn small', text: '✨ הדגש אלרגנים', title: 'הדגשת רכיבים שהם אלרגנים נפוצים' });
+    // Bold every ingredient that names an Annex II allergen. Runs by itself when
+    // 1169 is chosen (emphasis is mandatory there); the user can still un-bold.
+    const boldAllergens = () => {
+      ingredientItems.forEach((it) => { if (findAllergens(it.name).length) it.bold = true; });
+    };
+    const autoBtn = h('button', { class: 'btn small', text: '✨ הדגש אלרגנים', title: 'הדגשת רכיבים שהם אלרגנים (14 האלרגנים של נספח II לתקנה 1169)' });
     autoBtn.addEventListener('click', () => {
-      ingredientItems.forEach((it) => { if (allergensInName(it.name).length) it.bold = true; });
+      boldAllergens();
       renderChips();
       recompute();
     });
@@ -545,17 +558,29 @@ function render(container) {
     stepsArea.appendChild(h('hr', { class: 'divider' }));
     stepsArea.appendChild(h('h3', { class: 'block-title', text: '3. פרטים נוספים' }));
     const storage = h('input', { type: 'text', class: 'text-input', value: 'יש לשמור במקום קריר ויבש' });
-    const manufacturer = h('input', { type: 'text', class: 'text-input', value: 'מיוצר ע"י...' });
-    const expiry = h('input', { type: 'text', class: 'text-input', value: 'עדיף להשתמש לפני...' });
+    const manufacturer = h('input', { type: 'text', class: 'text-input', value: '', placeholder: 'שם היצרן/היבואן וכתובתו' });
+    const netQuantity = h('input', { type: 'text', class: 'text-input', value: '', placeholder: 'לדוגמה: 500 גרם' });
+    const dateLabel = selectField('סוג התאריך', DATE_LABELS.map((d) => ({ value: d, label: d })), { value: DATE_LABELS[0] });
+    const expiry = h('input', { type: 'text', class: 'text-input', value: '', placeholder: 'לדוגמה: 31.12.2027' });
+    const mayContain = h('input', { type: 'text', class: 'text-input', value: '', placeholder: 'לדוגמה: אגוזי לוז, שומשום' });
     const allergens = h('input', { type: 'text', class: 'text-input', value: 'מכיל: ...' });
-    [storage, manufacturer, expiry, allergens].forEach((el) => el.addEventListener('input', recompute));
+    [storage, manufacturer, netQuantity, expiry, mayContain, allergens].forEach((el) => el.addEventListener('input', recompute));
+    dateLabel.select.addEventListener('change', recompute);
+    const allergensField = h('label', { class: 'field', style: { marginTop: '10px' } }, [h('span', { class: 'field-label', text: 'תיבת "מכיל" (ת"י 1145 בלבד):' }), allergens]);
+    const allergensNote = h('div', {});
     stepsArea.appendChild(h('div', { class: 'panel' }, [
       h('div', { class: 'row' }, [
+        h('label', { class: 'field' }, [h('span', { class: 'field-label', text: 'תכולה נטו:' }), netQuantity]),
         h('label', { class: 'field' }, [h('span', { class: 'field-label', text: 'תנאי אחסון:' }), storage]),
-        h('label', { class: 'field' }, [h('span', { class: 'field-label', text: 'יצרן/משווק:' }), manufacturer]),
-        h('label', { class: 'field' }, [h('span', { class: 'field-label', text: 'לשימוש עד' }), expiry]),
+        h('label', { class: 'field' }, [h('span', { class: 'field-label', text: 'יצרן/יבואן (שם וכתובת):' }), manufacturer]),
       ]),
-      h('label', { class: 'field', style: { marginTop: '10px' } }, [h('span', { class: 'field-label', text: 'מידע על אלרגנים:' }), allergens]),
+      h('div', { class: 'row', style: { marginTop: '10px' } }, [
+        dateLabel.wrapper,
+        h('label', { class: 'field' }, [h('span', { class: 'field-label', text: 'תאריך:' }), expiry]),
+        h('label', { class: 'field' }, [h('span', { class: 'field-label', text: 'עלול להכיל (אופציונלי):' }), mayContain]),
+      ]),
+      allergensField,
+      allergensNote,
     ]));
 
     // Step 4/5 — preview
@@ -597,6 +622,13 @@ function render(container) {
 
     [nameField, marketing].forEach((el) => el.addEventListener('input', recompute));
     isLiquid.addEventListener('change', recompute);
+
+    // Alcohol and polyols also carry energy (Annex XIV); they are not editable
+    // here, so take them from the source data.
+    function extraEnergy() {
+      const n = labelData.nutrition || {};
+      return { alcohol: Number(n.alcohol) || 0, sugar_alcohols: Number(n.sugar_alcohols) || 0 };
+    }
 
     function readEdited() {
       const edited = {};
@@ -641,9 +673,24 @@ function render(container) {
         .filter((it) => it.name.trim())
         .map((it) => (it.bold ? `<strong>${escapeHtml(it.name)}</strong>` : escapeHtml(it.name)))
         .join(', ');
-      const containsAllergens = standard === '1169'
-        ? [...new Set(ingredientItems.flatMap((it) => allergensInName(it.name)))]
-        : [];
+      // Allergens: under 1169 they are pointed out only by bold in the list.
+      const is1169 = standard === '1169';
+      allergensField.classList.toggle('hidden', is1169);
+      clear(allergensNote);
+      if (is1169) {
+        const detected = [...new Set(ingredientItems.flatMap((it) => findAllergens(it.name)))];
+        const unbolded = ingredientItems.filter((it) => !it.bold && findAllergens(it.name).length).map((it) => it.name);
+        const msgs = ['לפי תקנה 1169 אלרגנים מודגשים בתוך רשימת הרכיבים בלבד — אין להוסיף שורת "מכיל:" או תיבה נפרדת.'];
+        if (detected.length) msgs.push(`זוהו: ${detected.join(', ')}.`);
+        if (unbolded.length) msgs.push(`לא מודגשים: ${unbolded.join(', ')}.`);
+        if (!netQuantity.value.trim()) msgs.push('חסרה תכולה נטו (חובה, באותו שדה ראייה של שם המזון).');
+        const energyEu = euEnergy({ ...extraEnergy(), ...edited });
+        const entered = Number(edited.food_energy) || 0;
+        if (Math.abs(energyEu.kcal - entered) > Math.max(5, entered * 0.05)) {
+          msgs.push(`האנרגיה בתווית מחושבת מהרכיבים לפי נספח XIV: ${Math.round(energyEu.kcal)} קק"ל (הוזן ${Math.round(entered)} קק"ל).`);
+        }
+        allergensNote.appendChild(statusBox(unbolded.length ? 'warning' : 'info', msgs.join(' ')));
+      }
 
       // Resolve red-mark image sources (data URL if preloaded, else relative path).
       const redLabelImageSrcs = {};
@@ -655,8 +702,9 @@ function render(container) {
 
       const labelState = {
         finalName: nameField.value, marketing: marketing.value, redLabels,
-        isLiquid: liquid, edited, ingredientsHtml, containsAllergens,
-        allergens: allergens.value, storage: storage.value,
+        isLiquid: liquid, edited, ingredientsHtml, energyExtra: extraEnergy(),
+        allergens: allergens.value, storage: storage.value, netQuantity: netQuantity.value.trim(),
+        mayContain: mayContain.value.trim(), dateLabel: dateLabel.select.value,
         manufacturer: manufacturer.value, expiry: expiry.value, redLabelImageSrcs,
       };
 
@@ -669,6 +717,11 @@ function render(container) {
     }
 
     currentRecompute = recompute;
+    currentOnStandardChange = () => {
+      if (standard === '1169') { boldAllergens(); renderChips(); }
+      recompute();
+    };
+    if (standard === '1169') { boldAllergens(); renderChips(); }
     recompute();
   }
 
@@ -718,18 +771,6 @@ function parseIngredients(str) {
     .map((s) => s.trim())
     .filter(Boolean)
     .map((name) => ({ name, bold: false }));
-}
-
-// Return the allergen categories (Hebrew names) detected in a single ingredient
-// name, respecting per-allergen excludes (e.g. milk "חלב" ≠ protein "חלבון").
-function allergensInName(name) {
-  const n = String(name || '');
-  const found = [];
-  for (const a of IL_ALLERGENS) {
-    if (a.exclude && a.exclude.some((x) => n.includes(x))) continue;
-    if (a.keywords.some((k) => n.includes(k))) found.push(a.he);
-  }
-  return found;
 }
 
 // Build a safe-ish file name from the product name (falls back to "label").

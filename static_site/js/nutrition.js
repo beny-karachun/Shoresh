@@ -377,55 +377,151 @@ export const MANDATORY_FIELDS = [
 // Red-label (סימון אדום) thresholds — mg/g per 100g solid or 100ml liquid.
 // These are the current Israeli front-of-pack warning thresholds (in force
 // since 2021). The label designer offers two labeling standards — תקן 1145
-// (current Israeli) and the Israeli-adapted תקן 1169 — and the red warning
-// marks are an Israeli requirement RETAINED under BOTH, so these thresholds
-// apply in either mode.
+// (current Israeli) and EU Regulation 1169/2011 as adopted in Israel — and the red warning
+// marks are an Israeli requirement RETAINED under BOTH (MoH reform Q&A), so
+// these thresholds apply in either mode.
 export const THRESHOLDS_SOLID = { sodium: 400, total_sugars: 10, saturated_fat: 4 };
 export const THRESHOLDS_LIQUID = { sodium: 300, total_sugars: 5, saturated_fat: 3 };
 
-// --- תקן 1169 (Israeli adaptation of EU Reg 1169/2011) support ---
-// Israel's labeling reform aligns the nutrition declaration with EU 1169 (the
-// reform's allergen alignment is slated for ~2028) while keeping the Israeli
-// red marks. The 1169 mode adds: dual energy (kJ + kcal), a "% of daily intake"
-// (Reference Intake) column, salt instead of sodium, and emphasised allergens.
+// --- תקנה 1169/2011 (EU Regulation 1169/2011 as adopted into Israeli law) ---
+// Adopted by amendment 10 to the Food Law; voluntary from 1.1.2025 and binding
+// on everyone from 1.1.2028 (Ministry of Health notice 94419226, 19.2.2026).
+// The Israeli front-of-pack red marks and the sugar-teaspoons line come from the
+// Israeli nutrition-labelling regulations (2017) and still apply.
 
-// Reference Intakes for an average adult (EU 1169/2011 Annex XIII, Part B).
+// Reference intakes of an average adult (EU 1169/2011 Annex XIII, Part B).
+// There is NO reference intake for fibre, so fibre gets no %RI.
 export const REFERENCE_INTAKES = {
   energy_kcal: 2000, energy_kj: 8400,
   total_fat: 70, saturated_fat: 20,
   carbohydrates: 260, total_sugars: 90,
-  total_dietary_fiber: 25, protein: 50, salt: 6,
+  protein: 50, salt: 6,
 };
 
-// 1 kcal = 4.184 kJ.
-export const KCAL_TO_KJ = 4.184;
+// Energy conversion factors per gram (EU 1169/2011 Annex XIV). kJ and kcal are
+// each computed from the nutrients — not kcal × 4.184. Carbohydrate here is
+// available carbohydrate (the database lists fibre separately).
+export const ENERGY_FACTORS = {
+  carbohydrates: { kj: 17, kcal: 4 },
+  sugar_alcohols: { kj: 10, kcal: 2.4 },
+  protein: { kj: 17, kcal: 4 },
+  total_fat: { kj: 37, kcal: 9 },
+  alcohol: { kj: 29, kcal: 7 },
+  total_dietary_fiber: { kj: 8, kcal: 2 },
+};
+
+// Energy per 100 g/ml by Annex XIV. Returns unrounded { kj, kcal }.
+export function euEnergy(n) {
+  let kj = 0; let kcal = 0;
+  for (const [field, f] of Object.entries(ENERGY_FACTORS)) {
+    const g = Number(n && n[field]) || 0;
+    kj += g * f.kj; kcal += g * f.kcal;
+  }
+  return { kj, kcal };
+}
 
 // Salt (g) = sodium (g) × 2.5. Sodium is stored in mg, so divide by 1000 first.
 export function saltFromSodiumMg(sodiumMg) {
   return ((Number(sodiumMg) || 0) / 1000) * 2.5;
 }
 
-// Major allergens to emphasise in the ingredient list under תקן 1169. Israel is
-// aligning its allergen list with EU 1169/2011 Annex II (the 14 allergens).
-// `keywords` are Hebrew substrings used to detect/emphasise an ingredient;
-// `exclude` vetoes false positives (e.g. milk "חלב" must not match the protein
-// word "חלבון"/"חלבונים").
+// Rounding for the nutrition declaration, per the European Commission guidance
+// document on tolerances (Dec 2012), Table 4 — the guide the Israeli Ministry of
+// Health Q&A points to. Returns the printed string (without the unit).
+//   kind: 'energy' | 'macro' (fat, carbohydrate, sugars, fibre, protein)
+//         | 'saturates' | 'salt'
+export function euRound(kind, value) {
+  const v = Math.max(0, Number(value) || 0);
+  const oneDecimal = (x) => (Math.round(x * 10) / 10).toFixed(1);
+  switch (kind) {
+    case 'energy':
+      return String(Math.round(v));
+    case 'macro':
+      if (v <= 0.5) return '0';
+      return v >= 10 ? String(Math.round(v)) : oneDecimal(v);
+    case 'saturates':
+      if (v <= 0.1) return '0';
+      return v >= 10 ? String(Math.round(v)) : oneDecimal(v);
+    case 'salt':
+      if (v <= 0.0125) return '0';
+      return v >= 1 ? oneDecimal(v) : (Math.round(v * 100) / 100).toFixed(2);
+    default:
+      return String(v);
+  }
+}
+
+// Sugar teaspoons (Israeli nutrition-labelling regulations): 4 g sugars = 1 tsp.
+export const GRAMS_SUGAR_PER_TEASPOON = 4;
+
+// The 14 allergens of EU 1169/2011 Annex II, which become the Israeli list
+// under the adopted rules. `keywords` are matched as whole Hebrew words (a
+// one-letter prefix ו/ה/ב/ל/מ/ש/כ is allowed), so "דג" (fish) no longer matches
+// "דגנים" (cereals) and "חלב" (milk) no longer matches "חלבון" (protein).
+// `exclude` phrases are removed from the text before matching (e.g. "חלב קוקוס"
+// is not milk, "אגוז מוסקט" is not a nut).
 export const IL_ALLERGENS = [
-  { he: 'גלוטן', keywords: ['גלוטן', 'חיטה', 'קמח', 'שיפון', 'שעורה', 'שיבולת שועל', 'כוסמין', 'סולת', 'בורגול', 'קוסקוס', 'פירורי לחם', 'פתיתים', 'פסטה'] },
-  { he: 'סרטנים', keywords: ['סרטן', 'סרטנים', 'שרימפס', 'חסילון', 'לובסטר'] },
-  { he: 'ביצים', keywords: ['ביצה', 'ביצים', 'חלמון', 'אבקת ביצים'] },
-  { he: 'דגים', keywords: ['דג', 'דגים', 'טונה', 'סלמון', 'אנשובי', 'מקרל', 'סרדין'] },
-  { he: 'בוטנים', keywords: ['בוטן', 'בוטנים'] },
-  { he: 'סויה', keywords: ['סויה', 'טופו', 'אדממה'] },
-  { he: 'חלב', keywords: ['חלב', 'לקטוז', 'גבינה', 'חמאה', 'שמנת', 'יוגורט', 'קזאין', 'מי גבינה'], exclude: ['חלבון', 'חלבונ'] },
-  { he: 'אגוזים', keywords: ['אגוז', 'אגוזים', 'שקד', 'שקדים', 'לוז', 'קשיו', 'פקאן', 'פיסטוק', 'מקדמיה'] },
-  { he: 'סלרי', keywords: ['סלרי'] },
+  { he: 'דגנים המכילים גלוטן',
+    keywords: ['גלוטן', 'חיטה', 'חיטים', 'שיפון', 'שעורה', 'שעורים', 'גריסים', 'שיבולת שועל', 'כוסמין', 'קמוט', 'סולת', 'בורגול', 'פריקה', 'קוסקוס', 'פתיתים', 'פסטה', 'אטריות', 'לחם', 'פירורי לחם', 'סייטן', 'מלט', 'לתת', 'דגנים', 'דגני', 'קמח'],
+    exclude: ['קמח אורז', 'קמח תירס', 'קמח תפוחי אדמה', 'קמח כוסמת', 'קמח חומוס', 'קמח שקדים', 'קמח קוקוס', 'קמח סויה', 'קמח עדשים', 'קמח טף', 'קמח קינואה', 'קמח טפיוקה', 'אטריות אורז', 'פסטה אורז', 'דגני תירס', 'פירורי שקדים'] },
+  { he: 'סרטנים', keywords: ['סרטן', 'סרטנים', 'סרטני', 'שרימפס', 'חסילון', 'חסילונים', 'לובסטר', 'לנגוסטינו'] },
+  { he: 'ביצים', keywords: ['ביצה', 'ביצים', 'ביצי', 'חלמון', 'חלמונים', 'אלבומין', 'מיונז', 'ליזוזים'] },
+  { he: 'דגים', keywords: ['דג', 'דגים', 'דגי', 'טונה', 'סלמון', 'אנשובי', 'מקרל', 'סרדין', 'סרדינים', 'בקלה', 'אמנון', 'מושט', 'לברק', 'דניס', 'הרינג', 'פורל', 'קוד'] },
+  { he: 'בוטנים', keywords: ['בוטן', 'בוטנים', 'אגוזי אדמה'] },
+  { he: 'סויה', keywords: ['סויה', 'סויא', 'טופו', 'אדממה', 'מיסו', 'טמפה'] },
+  { he: 'חלב', keywords: ['חלב', 'חלבי', 'לקטוז', 'גבינה', 'גבינת', 'גבינות', 'חמאה', 'חמאת', 'שמנת', 'יוגורט', 'קזאין', 'קזאינט', 'מי גבינה', 'קפיר'],
+    exclude: ['חלב קוקוס', 'חלב שקדים', 'חלב סויה', 'חלב אורז', 'חלב שיבולת שועל', 'חמאת בוטנים', 'חמאת שקדים', 'חמאת קקאו', 'חמאת קשיו', 'חמאת אגוזים', 'חלב צמחי', 'גבינה טבעונית', 'לבן ביצה'] },
+  { he: 'אגוזים', keywords: ['אגוז', 'אגוזים', 'אגוזי', 'שקד', 'שקדים', 'לוז', 'קשיו', 'פקאן', 'פיסטוק', 'פיסטוקים', 'מקדמיה', 'מרציפן', 'פרלין'],
+    exclude: ['אגוז מוסקט', 'אגוזי מוסקט', 'אגוז קוקוס', 'אגוזי קוקוס', 'אגוזי אדמה'] },
+  { he: 'סלרי', keywords: ['סלרי', 'כרפס'] },
   { he: 'חרדל', keywords: ['חרדל'] },
-  { he: 'שומשום', keywords: ['שומשום', 'טחינה'] },
-  { he: 'גופרית דו-חמצנית וסולפיטים', keywords: ['סולפיט', 'סולפיטים', 'גופרית', 'מטה-ביסולפיט'] },
-  { he: 'תורמוס', keywords: ['תורמוס'] },
-  { he: 'רכיכות', keywords: ['רכיכה', 'רכיכות', 'צדפה', 'צדפות', 'קלמרי', 'קלמארי', 'תמנון', 'חילזון', 'שבלול'] },
+  { he: 'שומשום', keywords: ['שומשום', 'טחינה', 'חלווה'] },
+  { he: 'גופרית דו-חמצנית וסולפיטים', keywords: ['סולפיט', 'סולפיטים', 'גופרית', 'ביסולפיט', 'מטאביסולפיט', 'מטה ביסולפיט', 'E220', 'E221', 'E222', 'E223', 'E224', 'E225', 'E226', 'E227', 'E228'] },
+  { he: 'תורמוס', keywords: ['תורמוס', 'לופין'] },
+  { he: 'רכיכות', keywords: ['רכיכה', 'רכיכות', 'צדפה', 'צדפות', 'קלמרי', 'קלמארי', 'תמנון', 'חילזון', 'שבלול', 'מולים', 'סקאלופ'] },
 ];
+
+const HEB_PREFIXES = 'והבלמשכ';
+const tokenize = (str) => String(str || '').toUpperCase()
+  .replace(/[^֐-׿A-Z0-9]+/g, ' ')   // punctuation, maqaf, hyphens → space
+  .replace(/[֑-ׇ]/g, '')            // strip niqqud
+  .trim().split(/\s+/).filter(Boolean);
+
+// True if `tokens` contains the keyword's words in sequence (whole words; the
+// first word may carry one Hebrew prefix letter).
+function hasPhrase(tokens, kwTokens) {
+  for (let i = 0; i + kwTokens.length <= tokens.length; i++) {
+    const first = tokens[i];
+    const firstOk = first === kwTokens[0]
+      || (first.length > 1 && HEB_PREFIXES.includes(first[0]) && first.slice(1) === kwTokens[0]);
+    if (!firstOk) continue;
+    let ok = true;
+    for (let j = 1; j < kwTokens.length; j++) if (tokens[i + j] !== kwTokens[j]) { ok = false; break; }
+    if (ok) return true;
+  }
+  return false;
+}
+
+// Remove every occurrence of the phrase from the token list.
+function removePhrase(tokens, phTokens) {
+  const out = [];
+  for (let i = 0; i < tokens.length; i++) {
+    if (hasPhrase(tokens.slice(i, i + phTokens.length), phTokens)) { i += phTokens.length - 1; continue; }
+    out.push(tokens[i]);
+  }
+  return out;
+}
+
+// The Annex II allergen categories (Hebrew names) found in an ingredient name.
+export function findAllergens(name) {
+  const base = tokenize(name);
+  const found = [];
+  for (const a of IL_ALLERGENS) {
+    let tokens = base;
+    for (const ex of a.exclude || []) tokens = removePhrase(tokens, tokenize(ex));
+    if (a.keywords.some((k) => hasPhrase(tokens, tokenize(k)))) found.push(a.he);
+  }
+  return found;
+}
 
 // Operators available in advanced search (Hebrew label -> SQL).
 export const SEARCH_OPERATORS = ['שווה', 'גדול מ', 'קטן מ', 'גדול שווה', 'קטן שווה', 'בין'];

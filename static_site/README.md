@@ -71,7 +71,7 @@ The same six modes, as tabs across the top:
 | Comparison | השוואת מוצרים | Side-by-side nutrient comparison of several products |
 | Daily calculator | מחשבון יומי | Sum nutrients across a day's foods |
 | Recipe calculator | מחשבון מתכונים | Recipe ingredients, liquid loss, finished-product per-100g |
-| Label designer | עיצוב תווית | Build a label with red marks; toggle תקן 1145 ↔ 1169 (Israeli-adapted EU) |
+| Label designer | עיצוב תווית | Build a label with red marks; toggle ת"י 1145 ↔ תקנה 1169/2011 (EU regulation as adopted in Israel) |
 
 ### Significant-figures fidelity
 
@@ -129,33 +129,54 @@ site is plain ES modules plus the vendored sql.js.
 - The downloadable label HTML embeds the red-label images as base64, so the saved
   file is self-contained (matching the original app's behaviour).
 
-### Labeling standard toggle — תקן 1145 / 1169
+### Labeling rules toggle — ת"י 1145 / תקנה 1169/2011
 
-The label designer has a **"תקן הסימון"** toggle at the top, switching the whole
-label between two standards:
+The label designer has a **"הוראות הסימון"** toggle at the top, switching the whole
+label between two rule sets:
 
-- **תקן 1145** (default) — the current Israeli prepackaged-food labeling standard.
+- **ת"י 1145** (default) — the Israeli prepackaged-food labeling standard.
   Classic Israeli nutrition table: energy in kcal, **sodium (mg)**, sugar
-  teaspoons, trans fat, cholesterol, fibre.
-- **תקן 1169** — the Israeli *adaptation* of EU Reg 1169/2011 (the reform Israel
-  is aligning to, allergens ~2028). It is **not** plain EU 1169: it **keeps the
-  Israeli red warning marks**, and adds the EU-derived elements:
-  - **Dual energy** — kJ + kcal.
-  - **% of Reference Intake** column (EU Annex XIII adult RIs: 8400 kJ/2000 kcal,
-    fat 70 g, saturates 20 g, carbs 260 g, sugars 90 g, fibre 25 g, protein 50 g,
-    salt 6 g).
-  - **Salt** (= sodium × 2.5) instead of sodium; sodium is still shown in the note.
-  - **Allergen emphasis** — ingredients matching the EU/Israeli allergen list are
-    **bolded** and summarised in a `מכיל:` line.
+  teaspoons, trans fat, cholesterol, fibre, and an optional `מכיל:` box.
+- **תקנה (EU) 1169/2011 as adopted in Israel** — an EU *regulation* (not a תקן),
+  adopted by amendment 10 to the Food Law. Voluntary from 1.1.2025, binding on
+  everyone from 1.1.2028 (MoH notice 94419226, 19.2.2026). The label then has:
+  - **Annex XV table** — energy, fat, saturates, carbohydrate, sugars, fibre,
+    protein, salt. Fibre is its own line; trans fat and cholesterol are dropped.
+  - **Energy in kJ and kcal, each computed from the nutrients** with the Annex XIV
+    factors (fat 37/9, carbohydrate 17/4, protein 17/4, fibre 8/2, alcohol 29/7,
+    polyols 10/2.4) — not kcal × 4.184. The page notes when this differs from the
+    entered kcal by more than 5%.
+  - **Salt** (= sodium × 2.5) instead of sodium.
+  - **Rounding** per the Commission tolerances guidance (Dec 2012, Table 4):
+    energy to 1; fat/carbs/sugars/fibre/protein to 1 g at ≥10 g, 0.1 g below,
+    "0" at ≤0.5 g; saturates likewise with "0" at ≤0.1 g; salt to 0.1 g at ≥1 g,
+    0.01 g below, "0" at ≤0.0125 g.
+  - **% reference intake** (voluntary, Art. 32(4)) for energy, fat, saturates,
+    carbohydrate, sugars, protein and salt only — Annex XIII has no fibre RI —
+    with the statement "צריכת ייחוס של מבוגר ממוצע (8,400 קילוג'ול / 2,000 קק"ל)"
+    (our translation of Art. 32(5); check against the official Hebrew text).
+  - **Sugar teaspoons** stay: they come from the Israeli nutrition-labelling
+    regulations (2017), which the MoH reform Q&A says still apply.
+  - **Allergens are pointed out only by bold inside the ingredient list.** The MoH
+    reform Q&A (allergens Q9, Q13) forbids repeating them in a `מכיל:` line, box or
+    symbol, so the `מכיל:` box is hidden in this mode. Choosing 1169 bolds every
+    ingredient that names one of the 14 Annex II allergens (the user can un-bold);
+    a note lists what was found and anything left un-bolded.
+  - **"עלול להכיל"** (optional) is printed right after the ingredient list.
+  - **Net quantity** (`תכולה נטו`) is printed under the name (Art. 13(5)); the page
+    warns when it is empty. The date line uses "מומלץ להשתמש לפני" /
+    "עדיף להשתמש לפני" / "יש להשתמש לפני".
 
-**Red warning marks** (`סימון אדום`) appear under **both** standards, using the
-current Israeli thresholds (per 100 g solid / 100 ml liquid): sodium 400/300 mg,
-total sugars 10/5 g, saturated fat 4/3 g. A note under the preview shows the
-active standard, thresholds, and which marks were triggered.
+**Red warning marks** (`סימון אדום`) appear under **both** rule sets (MoH reform
+Q&A: the requirement comes from the Israeli nutrition-labelling regulations and
+did not change), using the Israeli thresholds (per 100 g solid / 100 ml liquid):
+sodium 400/300 mg, total sugars 10/5 g, saturated fat 4/3 g, judged on the food
+as ready to eat.
 
-> Allergen auto-detection is a Hebrew keyword heuristic (with guards, e.g. milk
-> "חלב" won't match the protein word "חלבון"); always review the `מכיל:` line and
-> the manual allergen field for a real product.
+> Allergen auto-detection matches whole Hebrew words (one prefix letter allowed)
+> with exclusions such as "חלב קוקוס", "אגוז מוסקט", "קמח אורז"; it is a helper,
+> so always review the bold for a real product.
 
-Sources: EUR-Lex Reg (EU) 1169/2011 (Annexes II, XIII, XV); legislation.gov.uk
-Annex XIII; he.wikipedia / health.gov.il (Israeli red-label regulation).
+Sources: EUR-Lex Reg (EU) 1169/2011 (Annexes II, X, XIII, XIV, XV); Commission
+guidance on tolerances (Dec 2012); MoH notice 94419226 (19.2.2026) and the MoH
+food-reform Q&A (fcs-321965725); Israeli nutrition-labelling regulations 2017.
