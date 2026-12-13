@@ -9,7 +9,7 @@ import {
 } from '../ui.js';
 import {
   FIELDS_MAPPING, RETENTION_FIELD_MAPPING, NUTRIENT_CATEGORIES, MANDATORY_FIELDS,
-  THRESHOLDS_SOLID, THRESHOLDS_LIQUID, findAllergens, euEnergy,
+  THRESHOLDS_SOLID, THRESHOLDS_LIQUID, findAllergens, allergenNameFix, euEnergy,
 } from '../nutrition.js';
 
 // The two labeling rule sets offered by the designer. 1145 is an Israeli
@@ -26,9 +26,11 @@ const STANDARD_META = {
   },
 };
 
-// Wording for the date line (1169 Annex X; the MoH Q&A also accepts
-// "עדיף להשתמש לפני").
-const DATE_LABELS = ['מומלץ להשתמש לפני', 'עדיף להשתמש לפני', 'יש להשתמש לפני'];
+// Wording for the date line. Minimum durability: "מומלץ להשתמש לפני" in the
+// Hebrew 1169 translation (Annex X), "עדיף להשתמש לפני" in ת"י 1145 — the MoH
+// Q&A accepts both. "לשימוש עד" is the Israeli use-by wording.
+const DATE_LABELS = ['מומלץ להשתמש לפני', 'עדיף להשתמש לפני', 'לשימוש עד'];
+const DEFAULT_DATE_LABEL = { '1169': 'מומלץ להשתמש לפני', '1145': 'עדיף להשתמש לפני' };
 import {
   searchFoods, searchRecipes, getFoodDetails, getAvailableUnits,
   getRecipeDetails, getRetentionOptions, getRetentionFactors,
@@ -469,6 +471,7 @@ function render(container) {
       const boldBtn = h('button', { class: `btn small chip-bold${item.bold ? ' active' : ''}`, text: 'B', title: 'הדגשה (מודגש)' });
       boldBtn.addEventListener('click', () => {
         item.bold = !item.bold;
+        item.userBold = true; // the automatic bolding leaves this chip alone now
         nameInput.style.fontWeight = item.bold ? '700' : '400';
         boldBtn.classList.toggle('active', item.bold);
         recompute();
@@ -499,13 +502,21 @@ function render(container) {
     renderChips();
 
     // Bold every ingredient that names an Annex II allergen. Runs by itself when
-    // 1169 is chosen (emphasis is mandatory there); the user can still un-bold.
-    const boldAllergens = () => {
-      ingredientItems.forEach((it) => { if (findAllergens(it.name).length) it.bold = true; });
+    // 1169 is chosen (emphasis is mandatory there), but skips chips whose bold
+    // the user set by hand; the button (force) overrides that.
+    const boldAllergens = (force = false) => {
+      ingredientItems.forEach((it) => {
+        if ((force || !it.userBold) && findAllergens(it.name).length) it.bold = true;
+      });
     };
-    const autoBtn = h('button', { class: 'btn small', text: '✨ הדגש אלרגנים', title: 'הדגשת רכיבים שהם אלרגנים (14 האלרגנים של נספח II לתקנה 1169)' });
+    // Under 1169 the button also adds the Annex II name where the ingredient
+    // does not say it ("טחינה" → "טחינה (שומשום)", "קמח חיטה: מכיל גלוטן").
+    const autoBtn = h('button', { class: 'btn small', text: '✨ הדגש אלרגנים', title: 'הדגשת רכיבים שהם אלרגנים (14 האלרגנים של נספח II לתקנה 1169); בתקנה 1169 גם השלמת שם האלרגן' });
     autoBtn.addEventListener('click', () => {
-      boldAllergens();
+      if (standard === '1169') {
+        ingredientItems.forEach((it) => { const fix = allergenNameFix(it.name); if (fix.fixed) it.name = fix.fixed; });
+      }
+      boldAllergens(true);
       renderChips();
       recompute();
     });
@@ -560,7 +571,9 @@ function render(container) {
     const storage = h('input', { type: 'text', class: 'text-input', value: 'יש לשמור במקום קריר ויבש' });
     const manufacturer = h('input', { type: 'text', class: 'text-input', value: '', placeholder: 'שם היצרן/היבואן וכתובתו' });
     const netQuantity = h('input', { type: 'text', class: 'text-input', value: '', placeholder: 'לדוגמה: 500 גרם' });
-    const dateLabel = selectField('סוג התאריך', DATE_LABELS.map((d) => ({ value: d, label: d })), { value: DATE_LABELS[0] });
+    const dateLabel = selectField('סוג התאריך', DATE_LABELS.map((d) => ({ value: d, label: d })), { value: DEFAULT_DATE_LABEL[standard] });
+    let dateTouched = false;
+    dateLabel.select.addEventListener('change', () => { dateTouched = true; });
     const expiry = h('input', { type: 'text', class: 'text-input', value: '', placeholder: 'לדוגמה: 31.12.2027' });
     const mayContain = h('input', { type: 'text', class: 'text-input', value: '', placeholder: 'לדוגמה: אגוזי לוז, שומשום' });
     const allergens = h('input', { type: 'text', class: 'text-input', value: 'מכיל: ...' });
@@ -683,13 +696,19 @@ function render(container) {
         const msgs = ['לפי תקנה 1169 אלרגנים מודגשים בתוך רשימת הרכיבים בלבד — אין להוסיף שורת "מכיל:" או תיבה נפרדת.'];
         if (detected.length) msgs.push(`זוהו: ${detected.join(', ')}.`);
         if (unbolded.length) msgs.push(`לא מודגשים: ${unbolded.join(', ')}.`);
+        const fixes = ingredientItems.map((it) => allergenNameFix(it.name));
+        const renames = fixes.filter((f) => f.fixed).map((f) => `"${f.fixed}"`);
+        if (renames.length) msgs.push(`יש לציין את שם האלרגן ברכיב — מוצע: ${renames.join(', ')} (לחצו ✨ הדגש אלרגנים).`);
+        const checks = fixes.flatMap((f) => f.notes);
+        if (checks.length) msgs.push(`לבדיקה: ${checks.join('; ')}.`);
         if (!netQuantity.value.trim()) msgs.push('חסרה תכולה נטו (חובה, באותו שדה ראייה של שם המזון).');
         const energyEu = euEnergy({ ...extraEnergy(), ...edited });
         const entered = Number(edited.food_energy) || 0;
         if (Math.abs(energyEu.kcal - entered) > Math.max(5, entered * 0.05)) {
           msgs.push(`האנרגיה בתווית מחושבת מהרכיבים לפי נספח XIV: ${Math.round(energyEu.kcal)} קק"ל (הוזן ${Math.round(entered)} קק"ל).`);
         }
-        allergensNote.appendChild(statusBox(unbolded.length ? 'warning' : 'info', msgs.join(' ')));
+        const needsWork = unbolded.length || renames.length || checks.length;
+        allergensNote.appendChild(statusBox(needsWork ? 'warning' : 'info', msgs.join(' ')));
       }
 
       // Resolve red-mark image sources (data URL if preloaded, else relative path).
@@ -719,6 +738,7 @@ function render(container) {
     currentRecompute = recompute;
     currentOnStandardChange = () => {
       if (standard === '1169') { boldAllergens(); renderChips(); }
+      if (!dateTouched) dateLabel.select.value = DEFAULT_DATE_LABEL[standard];
       recompute();
     };
     if (standard === '1169') { boldAllergens(); renderChips(); }

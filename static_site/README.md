@@ -144,10 +144,12 @@ label between two rule sets:
     protein, salt. Fibre is its own line; trans fat and cholesterol are dropped.
   - **Energy in kJ and kcal, each computed from the nutrients** with the Annex XIV
     factors (fat 37/9, carbohydrate 17/4, protein 17/4, fibre 8/2, alcohol 29/7,
-    polyols 10/2.4) — not kcal × 4.184. The page notes when this differs from the
+    polyols 10/2.4) — not kcal × 4.184. The database's carbohydrate figure already
+    includes polyols, so 17/4 is applied to carbohydrate minus polyols. The page notes when this differs from the
     entered kcal by more than 5%.
   - **Salt** (= sodium × 2.5) instead of sodium.
-  - **Rounding** per the Commission tolerances guidance (Dec 2012, Table 4):
+  - **Rounding** per the Commission tolerances guidance (Dec 2012, Table 4 — the
+    values below are the commonly cited ones; the document itself was not read):
     energy to 1; fat/carbs/sugars/fibre/protein to 1 g at ≥10 g, 0.1 g below,
     "0" at ≤0.5 g; saturates likewise with "0" at ≤0.1 g; salt to 0.1 g at ≥1 g,
     0.01 g below, "0" at ≤0.0125 g.
@@ -159,13 +161,22 @@ label between two rule sets:
     regulations (2017), which the MoH reform Q&A says still apply.
   - **Allergens are pointed out only by bold inside the ingredient list.** The MoH
     reform Q&A (allergens Q9, Q13) forbids repeating them in a `מכיל:` line, box or
-    symbol, so the `מכיל:` box is hidden in this mode. Choosing 1169 bolds every
-    ingredient that names one of the 14 Annex II allergens (the user can un-bold);
-    a note lists what was found and anything left un-bolded.
+    symbol, so the `מכיל:` box is hidden in this mode; the in-force MoH allergen
+    guide (29.6.2025) says the same. Choosing 1169 bolds every ingredient that
+    names one of the 14 Annex II allergens (chips the user bolded/un-bolded by hand
+    are left alone); a note lists what was found and anything left un-bolded.
+  - **The ingredient must name the allergen** (Art. 21; MoH guide): the note
+    proposes, and the "✨ הדגש אלרגנים" button applies, "טחינה (שומשום)",
+    "קזאין (חלב)", and for gluten cereals the Ministry's recommended
+    "קמח חיטה: מכיל גלוטן" (an unnamed cereal such as "קמח" becomes
+    "קמח (חיטה: מכיל גלוטן)" with a reminder to check it is wheat). Generic
+    "אגוזים" or "דגנים" are flagged: the kind of nut / cereal must be named.
   - **"עלול להכיל"** (optional) is printed right after the ingredient list.
   - **Net quantity** (`תכולה נטו`) is printed under the name (Art. 13(5)); the page
-    warns when it is empty. The date line uses "מומלץ להשתמש לפני" /
-    "עדיף להשתמש לפני" / "יש להשתמש לפני".
+    warns when it is empty. The date wording defaults to "מומלץ להשתמש לפני"
+    under 1169 and "עדיף להשתמש לפני" under 1145 (the MoH Q&A accepts both);
+    "לשימוש עד" is offered for use-by dates. Empty storage / manufacturer / date
+    fields are left off the label.
 
 **Red warning marks** (`סימון אדום`) appear under **both** rule sets (MoH reform
 Q&A: the requirement comes from the Israeli nutrition-labelling regulations and
@@ -174,9 +185,14 @@ sodium 400/300 mg, total sugars 10/5 g, saturated fat 4/3 g, judged on the food
 as ready to eat.
 
 > Allergen auto-detection matches whole Hebrew words (one prefix letter allowed)
-> with exclusions such as "חלב קוקוס", "אגוז מוסקט", "קמח אורז"; it is a helper,
-> so always review the bold for a real product.
+> with exclusions such as "חלב קוקוס", "אגוז מוסקט", "קמח אורז", "ביצי דגים"
+> (fish, not eggs); "לבנה" counts as labane only as the first word ("שעועית לבנה"
+> is white beans). It was checked against all 4,641 product names in the
+> database, but it is a helper: always review the bold for a real product.
+> The Hebrew wording of the table rows and of the reference-intake statement is
+> our translation, not yet checked against the Ministry's official translation.
 
 Sources: EUR-Lex Reg (EU) 1169/2011 (Annexes II, X, XIII, XIV, XV); Commission
-guidance on tolerances (Dec 2012); MoH notice 94419226 (19.2.2026) and the MoH
-food-reform Q&A (fcs-321965725); Israeli nutrition-labelling regulations 2017.
+guidance on tolerances (Dec 2012); MoH notice 94419226 (19.2.2026), the MoH
+food-reform Q&A (fcs-321965725) and the MoH allergen guide (allergens-guidance,
+29.6.2025); Israeli nutrition-labelling regulations 2017.

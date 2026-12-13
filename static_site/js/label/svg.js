@@ -177,9 +177,10 @@ export function buildLabelInnerHtml(standardKey, s, variant = 'classic') {
 
   // Footer
   parts.push('<div class="footer-info">');
-  parts.push(`<div><strong>תנאי אחסון:</strong> ${escapeHtml(s.storage)}</div>`);
-  parts.push(`<div><strong>יצרן:</strong> ${escapeHtml(s.manufacturer)}</div>`);
-  if (s.expiry || s.dateLabel) {
+  // Empty fields are left off the label rather than printed as bare captions.
+  if (s.storage && s.storage.trim()) parts.push(`<div><strong>תנאי אחסון:</strong> ${escapeHtml(s.storage)}</div>`);
+  if (s.manufacturer && s.manufacturer.trim()) parts.push(`<div><strong>יצרן:</strong> ${escapeHtml(s.manufacturer)}</div>`);
+  if (s.expiry && s.expiry.trim()) {
     parts.push(`<div><strong>${escapeHtml(s.dateLabel || 'מומלץ להשתמש לפני')}:</strong> ${escapeHtml(s.expiry)}</div>`);
   }
   parts.push('</div>');

@@ -400,7 +400,8 @@ export const REFERENCE_INTAKES = {
 
 // Energy conversion factors per gram (EU 1169/2011 Annex XIV). kJ and kcal are
 // each computed from the nutrients — not kcal × 4.184. Carbohydrate here is
-// available carbohydrate (the database lists fibre separately).
+// available carbohydrate (the database lists fibre separately) and includes
+// polyols, as in EU 1169 Annex I.
 export const ENERGY_FACTORS = {
   carbohydrates: { kj: 17, kcal: 4 },
   sugar_alcohols: { kj: 10, kcal: 2.4 },
@@ -411,11 +412,23 @@ export const ENERGY_FACTORS = {
 };
 
 // Energy per 100 g/ml by Annex XIV. Returns unrounded { kj, kcal }.
+// In the database (as in EU 1169) "carbohydrates" INCLUDES polyols, so the
+// 17 kJ / 4 kcal factor applies to carbohydrates minus polyols, and polyols get
+// their own 10 kJ / 2.4 kcal.
 export function euEnergy(n) {
+  const g = (field) => Math.max(0, Number(n && n[field]) || 0);
+  const polyols = Math.min(g('sugar_alcohols'), g('carbohydrates'));
+  const grams = {
+    carbohydrates: g('carbohydrates') - polyols,
+    sugar_alcohols: polyols,
+    protein: g('protein'),
+    total_fat: g('total_fat'),
+    alcohol: g('alcohol'),
+    total_dietary_fiber: g('total_dietary_fiber'),
+  };
   let kj = 0; let kcal = 0;
   for (const [field, f] of Object.entries(ENERGY_FACTORS)) {
-    const g = Number(n && n[field]) || 0;
-    kj += g * f.kj; kcal += g * f.kcal;
+    kj += grams[field] * f.kj; kcal += grams[field] * f.kcal;
   }
   return { kj, kcal };
 }
@@ -436,15 +449,16 @@ export function euRound(kind, value) {
   switch (kind) {
     case 'energy':
       return String(Math.round(v));
+    // Round first, then choose the format, so 9.96 g prints "10", not "10.0".
     case 'macro':
       if (v <= 0.5) return '0';
-      return v >= 10 ? String(Math.round(v)) : oneDecimal(v);
+      return Math.round(v * 10) / 10 >= 10 ? String(Math.round(v)) : oneDecimal(v);
     case 'saturates':
       if (v <= 0.1) return '0';
-      return v >= 10 ? String(Math.round(v)) : oneDecimal(v);
+      return Math.round(v * 10) / 10 >= 10 ? String(Math.round(v)) : oneDecimal(v);
     case 'salt':
       if (v <= 0.0125) return '0';
-      return v >= 1 ? oneDecimal(v) : (Math.round(v * 100) / 100).toFixed(2);
+      return Math.round(v * 100) / 100 >= 1 ? oneDecimal(v) : (Math.round(v * 100) / 100).toFixed(2);
     default:
       return String(v);
   }
@@ -457,24 +471,27 @@ export const GRAMS_SUGAR_PER_TEASPOON = 4;
 // under the adopted rules. `keywords` are matched as whole Hebrew words (a
 // one-letter prefix ו/ה/ב/ל/מ/ש/כ is allowed), so "דג" (fish) no longer matches
 // "דגנים" (cereals) and "חלב" (milk) no longer matches "חלבון" (protein).
+// A keyword starting with "^" matches only as the ingredient's first word: "לבנה"
+// is labane as a noun but "white" as an adjective ("שעועית לבנה").
 // `exclude` phrases are removed from the text before matching (e.g. "חלב קוקוס"
 // is not milk, "אגוז מוסקט" is not a nut).
 export const IL_ALLERGENS = [
   { he: 'דגנים המכילים גלוטן',
-    keywords: ['גלוטן', 'חיטה', 'חיטים', 'שיפון', 'שעורה', 'שעורים', 'גריסים', 'שיבולת שועל', 'כוסמין', 'קמוט', 'סולת', 'בורגול', 'פריקה', 'קוסקוס', 'פתיתים', 'פסטה', 'אטריות', 'לחם', 'פירורי לחם', 'סייטן', 'מלט', 'לתת', 'דגנים', 'דגני', 'קמח'],
+    keywords: ['גלוטן', 'חיטה', 'חיטים', 'שיפון', 'שעורה', 'שעורים', 'גריסים', 'שיבולת שועל', 'כוסמין', 'קמוט', 'סולת', 'בורגול', 'פריקה', 'קוסקוס', 'פתיתים', 'פסטה', 'אטריות', 'לחם', 'פירורי לחם', 'סייטן', 'מלט', 'לתת', 'דגן', 'דגנים', 'דגני', 'קמח'],
     exclude: ['קמח אורז', 'קמח תירס', 'קמח תפוחי אדמה', 'קמח כוסמת', 'קמח חומוס', 'קמח שקדים', 'קמח קוקוס', 'קמח סויה', 'קמח עדשים', 'קמח טף', 'קמח קינואה', 'קמח טפיוקה', 'אטריות אורז', 'פסטה אורז', 'דגני תירס', 'פירורי שקדים'] },
   { he: 'סרטנים', keywords: ['סרטן', 'סרטנים', 'סרטני', 'שרימפס', 'חסילון', 'חסילונים', 'לובסטר', 'לנגוסטינו'] },
-  { he: 'ביצים', keywords: ['ביצה', 'ביצים', 'ביצי', 'חלמון', 'חלמונים', 'אלבומין', 'מיונז', 'ליזוזים'] },
-  { he: 'דגים', keywords: ['דג', 'דגים', 'דגי', 'טונה', 'סלמון', 'אנשובי', 'מקרל', 'סרדין', 'סרדינים', 'בקלה', 'אמנון', 'מושט', 'לברק', 'דניס', 'הרינג', 'פורל', 'קוד'] },
+  // Annex II eggs = eggs of farmed birds (MoH allergen guide); fish roe is fish.
+  { he: 'ביצים', keywords: ['ביצה', 'ביצים', 'ביצי', 'חלמון', 'חלמונים', 'אלבומין', 'מיונז', 'ליזוזים'], exclude: ['ביצי דגים', 'ביצי סלמון'] },
+  { he: 'דגים', keywords: ['דג', 'דגים', 'דגי', 'ביצי דגים', 'איקרא', 'קוויאר', 'טונה', 'סלמון', 'אנשובי', 'מקרל', 'סרדין', 'סרדינים', 'בקלה', 'אמנון', 'מושט', 'לברק', 'דניס', 'הרינג', 'פורל', 'קוד'] },
   { he: 'בוטנים', keywords: ['בוטן', 'בוטנים', 'אגוזי אדמה'] },
   { he: 'סויה', keywords: ['סויה', 'סויא', 'טופו', 'אדממה', 'מיסו', 'טמפה'] },
-  { he: 'חלב', keywords: ['חלב', 'חלבי', 'לקטוז', 'גבינה', 'גבינת', 'גבינות', 'חמאה', 'חמאת', 'שמנת', 'יוגורט', 'קזאין', 'קזאינט', 'מי גבינה', 'קפיר'],
-    exclude: ['חלב קוקוס', 'חלב שקדים', 'חלב סויה', 'חלב אורז', 'חלב שיבולת שועל', 'חמאת בוטנים', 'חמאת שקדים', 'חמאת קקאו', 'חמאת קשיו', 'חמאת אגוזים', 'חלב צמחי', 'גבינה טבעונית', 'לבן ביצה'] },
+  { he: 'חלב', keywords: ['חלב', 'חלבי', 'חלבית', 'חלביים', 'חלביות', '^לבנה', 'לאבנה', 'מוצרלה', 'פרמזן', 'ריקוטה', 'מסקרפונה', 'קשקבל', 'לקטוז', 'גבינה', 'גבינת', 'גבינות', 'חמאה', 'חמאת', 'שמנת', 'יוגורט', 'קזאין', 'קזאינט', 'מי גבינה', 'קפיר'],
+    exclude: ['חלב קוקוס', 'חלב שקדים', 'חלב סויה', 'חלב אורז', 'חלב שיבולת שועל', 'חמאת בוטנים', 'חמאת שקדים', 'חמאת קקאו', 'חמאת קשיו', 'חמאת אגוזים', 'חלב צמחי', 'גבינה טבעונית', 'לבן ביצה', 'איקרא לבנה'] },
   { he: 'אגוזים', keywords: ['אגוז', 'אגוזים', 'אגוזי', 'שקד', 'שקדים', 'לוז', 'קשיו', 'פקאן', 'פיסטוק', 'פיסטוקים', 'מקדמיה', 'מרציפן', 'פרלין'],
     exclude: ['אגוז מוסקט', 'אגוזי מוסקט', 'אגוז קוקוס', 'אגוזי קוקוס', 'אגוזי אדמה'] },
   { he: 'סלרי', keywords: ['סלרי', 'כרפס'] },
   { he: 'חרדל', keywords: ['חרדל'] },
-  { he: 'שומשום', keywords: ['שומשום', 'טחינה', 'חלווה'] },
+  { he: 'שומשום', keywords: ['שומשום', 'סומסום', 'טחינה', 'חלווה'] },
   { he: 'גופרית דו-חמצנית וסולפיטים', keywords: ['סולפיט', 'סולפיטים', 'גופרית', 'ביסולפיט', 'מטאביסולפיט', 'מטה ביסולפיט', 'E220', 'E221', 'E222', 'E223', 'E224', 'E225', 'E226', 'E227', 'E228'] },
   { he: 'תורמוס', keywords: ['תורמוס', 'לופין'] },
   { he: 'רכיכות', keywords: ['רכיכה', 'רכיכות', 'צדפה', 'צדפות', 'קלמרי', 'קלמארי', 'תמנון', 'חילזון', 'שבלול', 'מולים', 'סקאלופ'] },
@@ -488,8 +505,9 @@ const tokenize = (str) => String(str || '').toUpperCase()
 
 // True if `tokens` contains the keyword's words in sequence (whole words; the
 // first word may carry one Hebrew prefix letter).
-function hasPhrase(tokens, kwTokens) {
+function hasPhrase(tokens, kwTokens, startOnly = false) {
   for (let i = 0; i + kwTokens.length <= tokens.length; i++) {
+    if (startOnly && i > 0) break;
     const first = tokens[i];
     const firstOk = first === kwTokens[0]
       || (first.length > 1 && HEB_PREFIXES.includes(first[0]) && first.slice(1) === kwTokens[0]);
@@ -518,9 +536,55 @@ export function findAllergens(name) {
   for (const a of IL_ALLERGENS) {
     let tokens = base;
     for (const ex of a.exclude || []) tokens = removePhrase(tokens, tokenize(ex));
-    if (a.keywords.some((k) => hasPhrase(tokens, tokenize(k)))) found.push(a.he);
+    if (a.keywords.some((k) => (k.startsWith('^')
+      ? hasPhrase(tokens, tokenize(k.slice(1)), true)
+      : hasPhrase(tokens, tokenize(k))))) found.push(a.he);
   }
   return found;
+}
+
+// Art. 21(1)(a) + MoH allergen guide (29.6.2025): the ingredient must refer
+// clearly to the Annex II name — "טחינה (שומשום)", "קזאין (חלב)"; a gluten
+// cereal must be named (חיטה / שיפון / שעורה / שיבולת שועל) and the Ministry
+// recommends "מכיל גלוטן" right after it ("קמח חיטה: מכיל גלוטן"); nuts must
+// be named by kind. Returns { fixed, notes }: `fixed` is the suggested
+// ingredient text (null if nothing to add), `notes` what the user must check.
+const ANNEX_NAMES = {
+  'סרטנים': ['סרטנים', 'סרטן'], 'ביצים': ['ביצים', 'ביצה'], 'דגים': ['דגים', 'דג'],
+  'בוטנים': ['בוטנים', 'בוטן'], 'סויה': ['סויה'], 'חלב': ['חלב'],
+  'סלרי': ['סלרי'], 'חרדל': ['חרדל'], 'שומשום': ['שומשום'],
+  'גופרית דו-חמצנית וסולפיטים': ['סולפיטים', 'סולפיט', 'גופרית'],
+  'תורמוס': ['תורמוס'], 'רכיכות': ['רכיכות', 'רכיכה'],
+};
+const GLUTEN_CEREALS = ['חיטה', 'שיפון', 'שעורה', 'שיבולת שועל'];
+const WHEAT_KINDS = ['כוסמין', 'דורום', 'קמוט'];
+const NUT_KINDS = ['שקדים', 'שקד', 'אגוזי לוז', 'לוז', 'אגוזי מלך', 'קשיו', 'אגוזי פקאן', 'פקאן', 'אגוזי ברזיל', 'פיסטוק', 'פיסטוקים', 'מקדמיה', 'אגוזי קווינסלנד'];
+
+export function allergenNameFix(name) {
+  const text = String(name || '').trim();
+  const tokens = tokenize(text);
+  const has = (w) => hasPhrase(tokens, tokenize(w));
+  const adds = []; const notes = []; let glutenSuffix = '';
+  for (const a of findAllergens(text)) {
+    if (a === 'דגנים המכילים גלוטן') {
+      if (has('מכיל גלוטן') || has('ללא גלוטן')) continue;
+      const cereal = GLUTEN_CEREALS.find(has);
+      if (cereal) glutenSuffix = ': מכיל גלוטן';
+      else if (WHEAT_KINDS.some(has)) adds.push('חיטה: מכיל גלוטן');
+      else if (has('לתת') || has('מלט')) { adds.push('שעורה: מכיל גלוטן'); notes.push(`${text}: בדקו שהלתת מן השעורה`); }
+      else if (has('דגנים') || has('דגני') || has('דגן')) notes.push(`${text}: ציינו איזה דגן (חיטה, שיפון, שעורה, שיבולת שועל)`);
+      else { adds.push('חיטה: מכיל גלוטן'); notes.push(`${text}: בדקו שהדגן הוא חיטה`); }
+    } else if (a === 'אגוזים') {
+      if (NUT_KINDS.some(has)) continue;
+      if (has('מרציפן')) adds.push('שקדים');
+      else if (has('פרלין')) { adds.push('אגוזי לוז'); notes.push(`${text}: בדקו את סוג האגוז`); }
+      else notes.push(`${text}: ציינו את סוג האגוז (שקדים, אגוזי לוז, אגוזי מלך, קשיו, פקאן, ברזיל, פיסטוק, מקדמיה)`);
+    } else if (!(ANNEX_NAMES[a] || [a]).some(has)) {
+      adds.push((ANNEX_NAMES[a] || [a])[0]);
+    }
+  }
+  if (!adds.length && !glutenSuffix) return { fixed: null, notes };
+  return { fixed: `${text}${glutenSuffix}${adds.length ? ` (${adds.join(', ')})` : ''}`, notes };
 }
 
 // Operators available in advanced search (Hebrew label -> SQL).
